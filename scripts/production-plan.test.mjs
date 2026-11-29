@@ -174,6 +174,29 @@ for (const field of ['cache_control', 'content_disposition', 'content_encoding',
   });
 }
 
+for (const field of ['object_lock_event_hold', 'object_lock_event_hold_duration_days',
+  'object_lock_event_hold_duration_years']) {
+  test(`accepts ${field} only as a provider-computed value on an object without an event hold`, () => {
+    const held = field === 'object_lock_event_hold' ? 'ON' : 30;
+    for (const [label, before, after, unknown, exit] of [
+      ['absent from older provider state', undefined, null, true, 0],
+      ['null in state', null, null, true, 0],
+      ['existing hold replaced', held, null, true, 1],
+      ['known value introduced', undefined, held, false, 1],
+    ]) {
+      const p = plan(); const change = p.resource_changes[2].change;
+      if (before !== undefined) change.before[field] = before;
+      change.after[field] = after; change.after_unknown[field] = unknown;
+      const result = validate(p);
+      assert.equal(result.status, exit, `${label}: ${result.stdout} ${result.stderr}`);
+      if (exit !== 0) assert.match(result.stderr, new RegExp(field));
+    }
+    const configured = plan();
+    configured.configuration.root_module.resources[0].expressions[field] = { constant_value: held };
+    const result = validate(configured); assert.equal(result.status, 1); assert.match(result.stderr, /artifact configuration/);
+  });
+}
+
 test('does not normalize an unlisted optional artifact field', () => {
   const p = plan(); const change = p.resource_changes[2].change;
   change.before.unreviewed_option = ''; change.after.unreviewed_option = null;

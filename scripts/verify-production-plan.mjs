@@ -17,6 +17,11 @@ const artifactComputed = new Set(['arn', 'id', 'acl', 'bucket_key_enabled', 'che
 const absentArtifactDefaults = new Set(['cache_control', 'content_disposition', 'content_encoding',
   'content_language', 'website_redirect', 'object_lock_legal_hold_status', 'object_lock_mode',
   'object_lock_retain_until_date']);
+// Newer AWS provider releases (seen with 6.74.0) add optional+computed object-lock
+// event-hold attributes to aws_s3_object. They are accepted only as provider-computed
+// values on an object that had no event hold; a configured or pre-existing hold is rejected.
+const artifactComputedWhenAbsent = new Set(['object_lock_event_hold',
+  'object_lock_event_hold_duration_days', 'object_lock_event_hold_duration_years']);
 function reject(message) { throw new Error(message); }
 function requireKnown(change, field, expected, label = field) {
   if (hasUnknown(change.after_unknown?.[field]) || !isDeepStrictEqual(change.after?.[field], expected)) reject(`Unsafe ${label}`);
@@ -57,6 +62,8 @@ function validateArtifact(resource, name, plan) {
   for (const field of new Set([...Object.keys(c.before ?? {}), ...Object.keys(c.after), ...Object.keys(c.after_unknown ?? {})])) {
     if (['key', 'etag', 'source_hash'].includes(field)) continue;
     if (artifactComputed.has(field) && c.after_unknown?.[field] === true && c.after[field] == null) continue;
+    if (artifactComputedWhenAbsent.has(field) && c.after_unknown?.[field] === true && c.after[field] == null
+      && [undefined, null, '', 0].includes(c.before?.[field])) continue;
     // Provider defaults use null and empty maps interchangeably on replacement.
     const before = c.before?.[field]; const after = c.after[field];
     if (absentArtifactDefaults.has(field) && c.actions.includes('delete') && c.actions.includes('create')
