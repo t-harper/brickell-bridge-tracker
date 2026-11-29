@@ -156,7 +156,8 @@ for (const field of ['cache_control', 'content_disposition', 'content_encoding',
       ['nonempty removal', 'retained-setting', null, false, ['delete', 'create'], 1],
       ['nonempty introduction', '', 'new-setting', false, ['delete', 'create'], 1],
       ['whitespace removal', ' ', null, false, ['delete', 'create'], 1],
-      ['unknown value', '', null, true, ['delete', 'create'], 1],
+      // The provider computes the retention date since 6.74; see the computed-when-absent tests.
+      ['unknown value', '', null, true, ['delete', 'create'], field === 'object_lock_retain_until_date' ? 0 : 1],
       ['in-place change', '', null, false, ['update'], 1],
     ]) {
       const p = plan(); const change = p.resource_changes[2].change;
@@ -170,6 +171,29 @@ for (const field of ['cache_control', 'content_disposition', 'content_encoding',
     configured.configuration.root_module.resources[0].expressions[field] = { constant_value: 'nonempty-setting' };
     configured.resource_changes[2].change.before[field] = 'nonempty-setting';
     configured.resource_changes[2].change.after[field] = 'nonempty-setting';
+    const result = validate(configured); assert.equal(result.status, 1); assert.match(result.stderr, /artifact configuration/);
+  });
+}
+
+for (const field of ['object_lock_event_hold', 'object_lock_event_hold_duration_days',
+  'object_lock_event_hold_duration_years', 'object_lock_retain_until_date']) {
+  test(`accepts ${field} only as a provider-computed value on an object without that setting`, () => {
+    const held = { object_lock_event_hold: 'ON', object_lock_retain_until_date: '2030-01-01T00:00:00Z' }[field] ?? 30;
+    for (const [label, before, after, unknown, exit] of [
+      ['absent from older provider state', undefined, null, true, 0],
+      ['null in state', null, null, true, 0],
+      ['existing hold replaced', held, null, true, 1],
+      ['known value introduced', undefined, held, false, 1],
+    ]) {
+      const p = plan(); const change = p.resource_changes[2].change;
+      if (before !== undefined) change.before[field] = before;
+      change.after[field] = after; change.after_unknown[field] = unknown;
+      const result = validate(p);
+      assert.equal(result.status, exit, `${label}: ${result.stdout} ${result.stderr}`);
+      if (exit !== 0) assert.match(result.stderr, new RegExp(field));
+    }
+    const configured = plan();
+    configured.configuration.root_module.resources[0].expressions[field] = { constant_value: held };
     const result = validate(configured); assert.equal(result.status, 1); assert.match(result.stderr, /artifact configuration/);
   });
 }
