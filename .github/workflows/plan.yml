@@ -4,10 +4,9 @@ on:
   pull_request:
     branches: [main]
 
+# Least privilege by default; the plan job below raises its own permissions.
 permissions:
-  id-token: write
   contents: read
-  pull-requests: write
 
 env:
   AWS_REGION: us-east-1
@@ -15,14 +14,21 @@ env:
   AWS_ROLE_ARN: arn:aws:iam::831473839640:role/bridge-tracker-gha-plan
 
 jobs:
-  plan:
+  # Everything that executes third-party package code (npm install scripts, the
+  # test runner, the bundler) runs here with NO AWS login and NO secrets. It
+  # hands the Lambda bundles to the plan job as plain files.
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       # Compare deps before/after this PR; block on new high/critical CVEs.
       # Runs first so dep regressions surface even if later steps fail.
@@ -58,6 +64,53 @@ jobs:
       # Plan needs the freshly-built zips so source_code_hash diffs are accurate.
       - name: Bundle Lambda artifacts
         run: npm run bundle
+
+      - name: Upload Lambda bundles for the plan job
+        uses: actions/upload-artifact@v7
+        with:
+          name: lambda-bundles
+          path: |
+            packages/api/bundle.zip
+            packages/poller/bundle.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  # Holds the AWS plan role and the APNs secret. It installs no packages and
+  # runs only this repository's own scripts plus Terraform.
+  plan:
+    needs: build
+    # Run even when build failed so this required check fails instead of being
+    # skipped (a skipped required check counts as passing).
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+      contents: read
+      pull-requests: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Require a successful build
+        if: needs.build.result != 'success'
+        run: |
+          echo "::error::The build job did not succeed; refusing to plan."
+          exit 1
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download Lambda bundles
+        uses: actions/download-artifact@v8
+        with:
+          name: lambda-bundles
+          path: packages
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
 
       - uses: aws-actions/configure-aws-credentials@v6
         with:
