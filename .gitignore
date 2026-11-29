@@ -12,7 +12,6 @@ infra/.terraform/
 infra/*.tfstate
 infra/*.tfstate.*
 infra/terraform.tfstate.d/
-infra/.terraform.lock.hcl
 infra/tfplan
 infra/envs/*.local.tfvars
 # prod.tfvars values (env name, region, domain) aren't secret — CI needs the
