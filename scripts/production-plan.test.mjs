@@ -156,7 +156,8 @@ for (const field of ['cache_control', 'content_disposition', 'content_encoding',
       ['nonempty removal', 'retained-setting', null, false, ['delete', 'create'], 1],
       ['nonempty introduction', '', 'new-setting', false, ['delete', 'create'], 1],
       ['whitespace removal', ' ', null, false, ['delete', 'create'], 1],
-      ['unknown value', '', null, true, ['delete', 'create'], 1],
+      // The provider computes the retention date since 6.74; see the computed-when-absent tests.
+      ['unknown value', '', null, true, ['delete', 'create'], field === 'object_lock_retain_until_date' ? 0 : 1],
       ['in-place change', '', null, false, ['update'], 1],
     ]) {
       const p = plan(); const change = p.resource_changes[2].change;
@@ -175,9 +176,9 @@ for (const field of ['cache_control', 'content_disposition', 'content_encoding',
 }
 
 for (const field of ['object_lock_event_hold', 'object_lock_event_hold_duration_days',
-  'object_lock_event_hold_duration_years']) {
-  test(`accepts ${field} only as a provider-computed value on an object without an event hold`, () => {
-    const held = field === 'object_lock_event_hold' ? 'ON' : 30;
+  'object_lock_event_hold_duration_years', 'object_lock_retain_until_date']) {
+  test(`accepts ${field} only as a provider-computed value on an object without that setting`, () => {
+    const held = { object_lock_event_hold: 'ON', object_lock_retain_until_date: '2030-01-01T00:00:00Z' }[field] ?? 30;
     for (const [label, before, after, unknown, exit] of [
       ['absent from older provider state', undefined, null, true, 0],
       ['null in state', null, null, true, 0],

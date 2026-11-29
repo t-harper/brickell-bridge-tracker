@@ -18,10 +18,12 @@ const absentArtifactDefaults = new Set(['cache_control', 'content_disposition', 
   'content_language', 'website_redirect', 'object_lock_legal_hold_status', 'object_lock_mode',
   'object_lock_retain_until_date']);
 // Newer AWS provider releases (seen with 6.74.0) add optional+computed object-lock
-// event-hold attributes to aws_s3_object. They are accepted only as provider-computed
-// values on an object that had no event hold; a configured or pre-existing hold is rejected.
+// event-hold attributes to aws_s3_object and make object_lock_retain_until_date computed.
+// They are accepted only as provider-computed values on an object that had no such
+// setting; a configured or pre-existing hold or retention date is rejected.
 const artifactComputedWhenAbsent = new Set(['object_lock_event_hold',
-  'object_lock_event_hold_duration_days', 'object_lock_event_hold_duration_years']);
+  'object_lock_event_hold_duration_days', 'object_lock_event_hold_duration_years',
+  'object_lock_retain_until_date']);
 function reject(message) { throw new Error(message); }
 function requireKnown(change, field, expected, label = field) {
   if (hasUnknown(change.after_unknown?.[field]) || !isDeepStrictEqual(change.after?.[field], expected)) reject(`Unsafe ${label}`);
